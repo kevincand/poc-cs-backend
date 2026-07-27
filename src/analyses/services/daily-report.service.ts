@@ -296,28 +296,33 @@ export class DailyReportService {
   }
 
   private normalizeSampleName(nome: string) {
-    return nome
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replace(/\d{2}\/\d{2}\/\d{4}.*/, '')
-      .replace(/•.*/, '')
-      .replace(/[^A-Z0-9]/g, '')
-      .trim();
+
+    const normalized =
+      this.normalizeText(nome);
+
+    const plate =
+      this.extractPlate(normalized);
+
+    if (plate) {
+      return plate;
+    }
+
+    return normalized
+      .replace(/[^A-Z0-9]/g, '');
   }
 
   private findRepeatedSamples(
-  analyses: DailyReportAnalysis[],
-): RepeatedSampleGroup[] {
+    analyses: DailyReportAnalysis[],
+  ): RepeatedSampleGroup[] {
 
-  return this
-    .buildSampleGroups(analyses)
-    .filter(group => group.length > 1)
-    .map(group =>
-      this.buildRepeatedGroup(group),
-    );
+    return this
+      .buildSampleGroups(analyses)
+      .filter(group => group.length > 1)
+      .map(group =>
+        this.buildRepeatedGroup(group),
+      );
 
-}
+  }
 
   private buildSampleGroups(
     analyses: DailyReportAnalysis[],
@@ -359,31 +364,41 @@ export class DailyReportService {
           ).minutes,
         );
 
-        const similarity =
-          this.similarity(
-            analysis.sampleKey,
-            first.sampleKey,
-          );
+        const plateAnalysis =
+          this.isVehiclePlate(analysis.nome);
+
+        const plateFirst =
+          this.isVehiclePlate(first.nome);
+
+        let sameSample = false;
+
+        if (plateAnalysis && plateFirst) {
+
+          const similarity =
+            this.similarity(
+              analysis.sampleKey,
+              first.sampleKey,
+            );
+
+          sameSample =
+            analysis.sampleKey === first.sampleKey ||
+            similarity >= 0.86;
+
+        } else {
+
+          sameSample =
+            analysis.sampleKey === first.sampleKey;
+
+        }
 
         const sameOperator =
-          analysis.operadorUuid &&
-          first.operadorUuid &&
-          analysis.operadorUuid ===
-          first.operadorUuid;
-
-        const sameSample =
-          analysis.sampleKey ===
-          first.sampleKey ||
-          similarity >= 0.86;
+          analysis.operadorUuid && first.operadorUuid &&
+          analysis.operadorUuid === first.operadorUuid;
 
         const closeTime =
           minutesDiff <= 90;
 
-        if (
-          sameSample &&
-          sameOperator &&
-          closeTime
-        ) {
+        if (sameSample && sameOperator && closeTime) {
           matchedGroup = group;
           break;
         }
@@ -809,42 +824,42 @@ export class DailyReportService {
     return 1 - distance / maxLength;
   }
   private buildSampleAverages(
-  analyses: DailyReportAnalysis[],
-): DailyReportAnalysis[] {
+    analyses: DailyReportAnalysis[],
+  ): DailyReportAnalysis[] {
 
-  const groups =
-    this.buildSampleGroups(
-      analyses,
-    );
+    const groups =
+      this.buildSampleGroups(
+        analyses,
+      );
 
-  return groups.map(group => ({
+    return groups.map(group => ({
 
-    ...group[0],
+      ...group[0],
 
-    proteina:
-      this.average(
-        group.map(
-          a => a.proteina,
+      proteina:
+        this.average(
+          group.map(
+            a => a.proteina,
+          ),
         ),
-      ),
 
-    umidade:
-      this.average(
-        group.map(
-          a => a.umidade,
+      umidade:
+        this.average(
+          group.map(
+            a => a.umidade,
+          ),
         ),
-      ),
 
-    oleo:
-      this.average(
-        group.map(
-          a => a.oleo,
+      oleo:
+        this.average(
+          group.map(
+            a => a.oleo,
+          ),
         ),
-      ),
 
-  }));
+    }));
 
-}
+  }
   private buildGrainSummary(
     analyses: DailyReportAnalysis[],
   ) {
@@ -896,4 +911,128 @@ export class DailyReportService {
       );
   }
 
+  private isVehiclePlate(nome: string): boolean {
+
+    const text = nome
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+
+    const patterns = [
+
+      /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/,     // Mercosul
+      /^[A-Z]{3}[0-9]{4}$/,                  // Antiga
+      /^[0-9]+[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/, // ordem + placa
+      /^[0-9]+[A-Z]{3}[0-9]{4}$/             // ordem + placa antiga
+
+    ];
+
+    const cleaned = text.replace(/[^A-Z0-9]/g, '');
+
+    return patterns.some(p => p.test(cleaned));
+
+  }
+
+  private normalizeIndustrialSample(nome: string) {
+
+    return nome
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+
+      // remove "(2)", "(3)"...
+      .replace(/\s*\(\d+\)\s*$/, '')
+
+      .replace(/\d{2}\/\d{2}\/\d{4}.*/, '')
+      .replace(/•.*/, '')
+      .trim();
+
+  }
+  private readonly OCR_MAP: Record<string, string> = {
+    'O': '0',
+    '0': '0',
+
+    'I': '1',
+    '1': '1',
+
+    'E': '3',
+    '3': '3',
+
+    'S': '5',
+    '5': '5',
+
+    'B': '8',
+    '8': '8',
+
+    'G': '6',
+    '6': '6',
+
+    'Z': '2',
+    '2': '2',
+  };
+
+  private normalizeText(nome: string) {
+
+    return nome
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+
+      // remove # da frente
+      .replace(/^#\s*/, '')
+
+      // remove REP, REP2...
+      .replace(/\s+REP\d*$/, '')
+
+      // remove (2)
+      .replace(/\s*\(\d+\)$/, '')
+
+      .replace(/\d{2}\/\d{2}\/\d{4}.*/, '')
+
+      .replace(/•.*/, '')
+
+      .replace(/\s+/g, ' ')
+
+      .trim();
+
+  }
+
+  private normalizePlate(plate: string) {
+
+    return plate
+      .split('')
+      .map(c => this.OCR_MAP[c] ?? c)
+      .join('');
+
+  }
+
+  private extractPlate(nome: string): string | null {
+
+    const text = this.normalizeText(nome);
+
+    const parts = text.split('-');
+
+    if (parts.length < 2)
+      return null;
+
+    const candidate = parts[1]
+      .trim()
+      .split(/\s+/)[0];
+
+    // placa deve ter 7 caracteres
+    if (candidate.length !== 7)
+      return null;
+
+    // deve possuir pelo menos 2 letras e 2 números
+    const letters = (candidate.match(/[A-Z]/g) || []).length;
+    const digits = (candidate.match(/[0-9]/g) || []).length;
+
+    if (letters < 2 || digits < 2)
+      return null;
+
+    return this.normalizePlate(candidate);
+
+  }
+
 }
+
