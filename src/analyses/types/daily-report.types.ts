@@ -60,6 +60,7 @@ export type OperatorDailySummary = {
   repeatedSamplesCount: number;
 
   insights: string[];
+  grainSummary: GrainSummary[];
 };
 
 export type DailyReportResult = {

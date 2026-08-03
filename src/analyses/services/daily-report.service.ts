@@ -539,6 +539,12 @@ export class DailyReportService {
             ),
           ).length;
 
+        const operatorAnalyses = analyses.filter(
+          i =>
+            (i.operadorUuid ||
+              i.operadorNome) === key
+        );
+
         const summary: OperatorDailySummary = {
           operadorNome:
             items[0]?.operadorNome || '-',
@@ -546,11 +552,7 @@ export class DailyReportService {
           operadorUuid:
             items[0]?.operadorUuid,
 
-          totalAnalyses: analyses.filter(
-            i =>
-              (i.operadorUuid ||
-                i.operadorNome) === key
-          ).length,
+          totalAnalyses: operatorAnalyses.length,
 
           avgProteina: this.average(
             items.map(
@@ -566,6 +568,11 @@ export class DailyReportService {
 
           avgOleo: this.average(
             items.map((item) => item.oleo),
+          ),
+
+          grainSummary: this.buildGrainBreakdown(
+            operatorAnalyses,
+            items,
           ),
 
           pendingCount: items.filter(
@@ -862,7 +869,21 @@ export class DailyReportService {
   }
   private buildGrainSummary(
     analyses: DailyReportAnalysis[],
-  ) {
+  ): GrainSummary[] {
+
+    const sampleAverages =
+      this.buildSampleAverages(analyses);
+
+    return this.buildGrainBreakdown(
+      analyses,
+      sampleAverages,
+    );
+  }
+
+  private buildGrainBreakdown(
+    analyses: DailyReportAnalysis[],
+    sampleAverages: DailyReportAnalysis[],
+  ): GrainSummary[] {
 
     const graos = [
       'FARELO_SOJA',
@@ -881,26 +902,27 @@ export class DailyReportService {
           return null;
         }
 
-        const samples =
-          this.buildSampleAverages(analysesGrao);
+        const samplesGrao = sampleAverages.filter(
+          s => s.grao === grao,
+        );
 
         return {
           grao,
 
           totalAnalyses: analysesGrao.length,
 
-          totalSamples: samples.length,
+          totalSamples: samplesGrao.length,
 
           avgProteina: this.average(
-            samples.map(s => s.proteina),
+            samplesGrao.map(s => s.proteina),
           ),
 
           avgUmidade: this.average(
-            samples.map(s => s.umidade),
+            samplesGrao.map(s => s.umidade),
           ),
 
           avgOleo: this.average(
-            samples.map(s => s.oleo),
+            samplesGrao.map(s => s.oleo),
           ),
         };
       })
@@ -1066,4 +1088,3 @@ private readonly NUMBER_MAP: Record<string, string> = {
   }
 
 }
-
