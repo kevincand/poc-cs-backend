@@ -539,6 +539,12 @@ export class DailyReportService {
             ),
           ).length;
 
+        const operatorAnalyses = analyses.filter(
+          i =>
+            (i.operadorUuid ||
+              i.operadorNome) === key
+        );
+
         const summary: OperatorDailySummary = {
           operadorNome:
             items[0]?.operadorNome || '-',
@@ -546,11 +552,7 @@ export class DailyReportService {
           operadorUuid:
             items[0]?.operadorUuid,
 
-          totalAnalyses: analyses.filter(
-            i =>
-              (i.operadorUuid ||
-                i.operadorNome) === key
-          ).length,
+          totalAnalyses: operatorAnalyses.length,
 
           avgProteina: this.average(
             items.map(
@@ -566,6 +568,11 @@ export class DailyReportService {
 
           avgOleo: this.average(
             items.map((item) => item.oleo),
+          ),
+
+          grainSummary: this.buildGrainBreakdown(
+            operatorAnalyses,
+            items,
           ),
 
           pendingCount: items.filter(
@@ -862,7 +869,21 @@ export class DailyReportService {
   }
   private buildGrainSummary(
     analyses: DailyReportAnalysis[],
-  ) {
+  ): GrainSummary[] {
+
+    const sampleAverages =
+      this.buildSampleAverages(analyses);
+
+    return this.buildGrainBreakdown(
+      analyses,
+      sampleAverages,
+    );
+  }
+
+  private buildGrainBreakdown(
+    analyses: DailyReportAnalysis[],
+    sampleAverages: DailyReportAnalysis[],
+  ): GrainSummary[] {
 
     const graos = [
       'FARELO_SOJA',
@@ -881,26 +902,27 @@ export class DailyReportService {
           return null;
         }
 
-        const samples =
-          this.buildSampleAverages(analysesGrao);
+        const samplesGrao = sampleAverages.filter(
+          s => s.grao === grao,
+        );
 
         return {
           grao,
 
           totalAnalyses: analysesGrao.length,
 
-          totalSamples: samples.length,
+          totalSamples: samplesGrao.length,
 
           avgProteina: this.average(
-            samples.map(s => s.proteina),
+            samplesGrao.map(s => s.proteina),
           ),
 
           avgUmidade: this.average(
-            samples.map(s => s.umidade),
+            samplesGrao.map(s => s.umidade),
           ),
 
           avgOleo: this.average(
-            samples.map(s => s.oleo),
+            samplesGrao.map(s => s.oleo),
           ),
         };
       })
@@ -948,28 +970,26 @@ export class DailyReportService {
       .trim();
 
   }
-  private readonly OCR_MAP: Record<string, string> = {
-    'O': '0',
-    '0': '0',
 
-    'I': '1',
-    '1': '1',
+  private readonly LETTER_MAP: Record<string, string> = {
+  '0': 'O',
+  '1': 'I',
+  '2': 'Z',
+  '3': 'E',
+  '5': 'S',
+  '6': 'G',
+  '8': 'B',
+};
 
-    'E': '3',
-    '3': '3',
-
-    'S': '5',
-    '5': '5',
-
-    'B': '8',
-    '8': '8',
-
-    'G': '6',
-    '6': '6',
-
-    'Z': '2',
-    '2': '2',
-  };
+private readonly NUMBER_MAP: Record<string, string> = {
+  'O': '0',
+  'I': '1',
+  'Z': '2',
+  'E': '3',
+  'S': '5',
+  'G': '6',
+  'B': '8',
+};
 
   private normalizeText(nome: string) {
 
@@ -997,14 +1017,47 @@ export class DailyReportService {
 
   }
 
-  private normalizePlate(plate: string) {
+  private normalizePlate(plate: string): string {
 
-    return plate
-      .split('')
-      .map(c => this.OCR_MAP[c] ?? c)
-      .join('');
+  plate = plate
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
 
+  if (plate.length !== 7)
+    return plate;
+
+  // Detecta automaticamente o padrão
+  const mercosul =
+    /^[A-Z0-9]{3}[A-Z0-9][A-Z0-9][A-Z0-9]{2}$/.test(plate);
+
+  const oldPlate =
+    /^[A-Z0-9]{7}$/.test(plate);
+
+  let pattern: boolean[];
+
+  if (mercosul) {
+    // L L L N L N N
+    pattern = [true, true, true, false, true, false, false];
+  } else if (oldPlate) {
+    // L L L N N N N
+    pattern = [true, true, true, false, false, false, false];
+  } else {
+    return plate;
   }
+
+  return plate
+    .split('')
+    .map((char, index) => {
+
+      if (pattern[index]) {
+        return this.LETTER_MAP[char] ?? char;
+      }
+
+      return this.NUMBER_MAP[char] ?? char;
+
+    })
+    .join('');
+}
 
   private extractPlate(nome: string): string | null {
 
@@ -1035,4 +1088,3 @@ export class DailyReportService {
   }
 
 }
-
